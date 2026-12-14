@@ -1,5 +1,5 @@
 {
-  "name": "dsh-input-assistant",
+  "name": "@xxxlulc/dsh-input-assist",
   "version": "0.1.5",
   "description": "DSH 输入助手：提示词优化、下一句预测、输入续写与当前会话草稿暂存",
   "type": "module",
@@ -18,14 +18,15 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Somnus678/dsh-input-assistant.git"
+    "url": "git+https://github.com/xxxlulc/dsh-input-assistant.git"
   },
-  "homepage": "https://github.com/Somnus678/dsh-input-assistant#readme",
+  "homepage": "https://github.com/xxxlulc/dsh-input-assistant#readme",
   "bugs": {
-    "url": "https://github.com/Somnus678/dsh-input-assistant/issues"
+    "url": "https://github.com/xxxlulc/dsh-input-assistant/issues"
   },
   "engines": { "node": ">=24.22.3", "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
   "packageManager": "pnpm@11.28.5",
+  "publishConfig": { "access": "public" },
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "exports": {
