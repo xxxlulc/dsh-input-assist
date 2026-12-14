@@ -18,11 +18,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xxxlulc/dsh-input-assistant.git"
+    "url": "git+https://github.com/xxxlulc/dsh-input-assist.git"
   },
-  "homepage": "https://github.com/xxxlulc/dsh-input-assistant#readme",
+  "homepage": "https://github.com/xxxlulc/dsh-input-assist#readme",
   "bugs": {
-    "url": "https://github.com/xxxlulc/dsh-input-assistant/issues"
+    "url": "https://github.com/xxxlulc/dsh-input-assist/issues"
   },
   "engines": { "node": ">=24.22.3", "dsh": ">=0.3.0-rc.1 <0.4.0-0" },
   "packageManager": "pnpm@11.28.5",
