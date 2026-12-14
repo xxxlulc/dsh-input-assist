@@ -66,11 +66,11 @@ export function apply(ctx: Context, config: Config = {}): void {
     void attempt.catch(() => { if (opened === attempt) opened = undefined })
     return attempt
   }
-  const runtime = new AssistantHostRuntime(ctx, new AssistantStorage(domain))
-  ctx.sessionProjections.register({
+  const projection = ctx.sessionProjections.register({
     key: 'inputAssistantTranscript', stateSchema: transcriptSchema, init: emptyTranscript,
     apply: foldTranscript, stateVersion: 1,
   })
+  const runtime = new AssistantHostRuntime(ctx, new AssistantStorage(domain), projection)
   new InputAssistantService(ctx, runtime)
   ctx.typert.register(hostContribution)
   ctx.on('session/event', (session, event) => {

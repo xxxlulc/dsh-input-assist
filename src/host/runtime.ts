@@ -1,16 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Context } from '@deepseek-ai/cordis'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { BlockAssembler, type GenerateOptions } from '@deepseek-ai/dsh-llm'
-import type {} from '@deepseek-ai/dsh-session-projection'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-typert-registry'
-import type {} from '@deepseek-ai/dsh-api-session-controller'
 import { AssistantError, SessionScheduler, prepareGeneration, finishGeneration, type AssistantConfig, type AssistantStatus, type GenerationRequest, type GenerationResult, type ModelRoute } from '../core/index.js'
 import { charCount } from '../core/context.js'
 import type { AssistantModelCatalog } from '../core/models.js'
 import { AssistantStorage, draftSchema } from './storage.js'
-import { emptyTranscript } from './transcript.js'
+import { emptyTranscript, type TranscriptState } from './transcript.js'
 import type { RpcPayload } from './rpc.js'
 
 const stringId = z.string().min(1).max(300)
@@ -34,7 +33,12 @@ export class AssistantHostRuntime {
   private readonly instances = new WeakMap<Session, SessionRuntime>()
   private readonly scheduler = new SessionScheduler()
   private disposed = false
-  constructor(private readonly ctx: Context, private readonly storage: AssistantStorage) {}
+  private projection: ProjectionHandle<TranscriptState> | undefined
+  private readonly projectionReady: Promise<void>
+  constructor(private readonly ctx: Context, private readonly storage: AssistantStorage,
+    projection: Promise<ProjectionHandle<TranscriptState>>) {
+    this.projectionReady = projection.then(handle => { this.projection = handle }, () => { /* Registration failure leaves empty transcripts. */ })
+  }
 
   private state(session: Session): SessionRuntime {
     let state = this.instances.get(session)
@@ -51,16 +55,16 @@ export class AssistantHostRuntime {
     const live = this.ctx.sessions.get(id as SessionId)
     if (live) return live
     // The standard resolver owns cold-session identity and subagent fences.
-    const candidate = await this.ctx.typert.lookups.get('session')?.resolve(id)
+    const candidate = await this.ctx.typert.lookups.get('session')?.resolve(id) as Session | undefined
     signal.throwIfAborted()
-    if (!(candidate instanceof Session) || this.ctx.sessions.get(candidate.id) !== candidate) {
+    if (!candidate || this.ctx.sessions.get(candidate.id) !== candidate) {
       throw new AssistantError('SESSION', '当前会话尚未就绪，请稍后重试')
     }
     return candidate
   }
 
-  private transcript(session: Session) {
-    return this.ctx.sessionProjections.stateOf(session, 'inputAssistantTranscript') ?? emptyTranscript()
+  private transcript(session: Session): TranscriptState {
+    return this.projection?.stateOf(session) ?? emptyTranscript()
   }
 
   private sessionRoute(session: Session): ModelRoute | undefined {
@@ -69,6 +73,7 @@ export class AssistantHostRuntime {
   }
 
   async status(id: string, signal: AbortSignal): Promise<AssistantStatus> {
+    await this.projectionReady
     const session = await this.session(id, signal)
     const settings = await this.storage.settings()
     const transcript = this.transcript(session)
@@ -82,20 +87,27 @@ export class AssistantHostRuntime {
   async models(signal: AbortSignal): Promise<AssistantModelCatalog> {
     signal.throwIfAborted()
     if (this.disposed) throw new AssistantError('DISPOSED', '输入助手已停用')
-    const directory = this.ctx.get('sessionController')
-    if (!directory) throw new AssistantError('MODEL_CATALOG', '当前宿主未提供模型目录，请使用手动填写')
-    // The published global catalog does not resolve an Agent, select a model or generate text.
-    const catalog = await directory.modelCatalog()
-    signal.throwIfAborted()
-    if (this.disposed) throw new AssistantError('DISPOSED', '输入助手已停用')
-    return {
-      groups: catalog.groups.map(group => ({ provider: group.id, name: group.name,
-        models: group.models.filter(model => model.id.length > 0 && model.id.length <= 200)
-          .map(model => ({ id: model.id, name: model.name })) }))
-        .filter(group => group.provider.length > 0 && group.provider.length <= 200 && group.models.length > 0),
-      // Provider diagnostics can include private details; advertise only the failed provider identity.
-      failures: catalog.failures.map(failure => ({ provider: failure.id, name: failure.name })),
+    // The LLM advisory catalog is the published models/catalog source; it never
+    // resolves an Agent, selects a model or generates text.
+    const providers = this.ctx.llm.listProviders()
+    if (!providers.length) throw new AssistantError('MODEL_CATALOG', '当前宿主未提供模型目录，请使用手动填写')
+    const groups: AssistantModelCatalog['groups'] = []
+    const failures: AssistantModelCatalog['failures'] = []
+    for (const provider of providers) {
+      signal.throwIfAborted()
+      if (this.disposed) throw new AssistantError('DISPOSED', '输入助手已停用')
+      if (provider.id.length === 0 || provider.id.length > 200) continue
+      try {
+        const models = await this.ctx.llm.listModels(provider.id)
+        const entries = models.filter(model => model.id.length > 0 && model.id.length <= 200)
+          .map(model => ({ id: model.id, name: model.name }))
+        if (entries.length > 0) groups.push({ provider: provider.id, name: provider.name, models: entries })
+      } catch {
+        // Provider diagnostics can include private details; advertise only the failed provider identity.
+        failures.push({ provider: provider.id, name: provider.name })
+      }
     }
+    return { groups, failures }
   }
 
   private result(request: GenerationRequest, text: string | null, retryAfterMs?: number): GenerationResult {
@@ -114,6 +126,7 @@ export class AssistantHostRuntime {
   }
 
   async generate(input: unknown, signal: AbortSignal): Promise<GenerationResult> {
+    await this.projectionReady
     const parsed = generationRequest.safeParse(input)
     if (!parsed.success) throw new AssistantError('INPUT', '输入快照无效')
     const request = parsed.data

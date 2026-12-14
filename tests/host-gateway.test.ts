@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId, type Session } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { TestSessionData, TestSessionStore } from './support/test-session'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway'
 import { Peer } from '@deepseek-ai/dsh-client-connection'
@@ -56,7 +57,8 @@ afterEach(async () => { for (const root of roots.splice(0)) await root.fiber.dis
 async function fixture(storageFailures = 0) {
   const ctx = new Context(); roots.push(ctx)
   new TypertRegistry(ctx)
-  new SessionStore(ctx)
+  const sessionData = new TestSessionData(ctx)
+  const sessionStore = new TestSessionStore(ctx, sessionData)
   new SessionProjectionRegistry(ctx)
   new TestStorageDomain(ctx, storageFailures)
   const llm = new LlmRuntime(ctx), adapter = new TestAdapter()
@@ -65,11 +67,11 @@ async function fixture(storageFailures = 0) {
   const peer = new Peer(ctx, { principal: { kind: 'owner' } })
   const fiber = ctx.plugin(plugin, {})
   await fiber.await()
-  const session = ctx.sessions.create(SessionId('test-session'))
+  const session = sessionStore.create('test-session')
   const call = async <T>(method: string, data: unknown): Promise<T> => await gateway.invoke({
     namespace: 'input-assistant', method: 'call', args: { payload: { method, data } }, peer,
   }) as T
-  return { ctx, adapter, gateway, peer, fiber, session, call }
+  return { ctx, adapter, gateway, peer, fiber, session, sessionStore, call }
 }
 
 function complete(session: Session, turn: number) {
@@ -198,7 +200,7 @@ describe('real DSH Gateway / projection / LLM composition', () => {
     const saved = await f.call<StoredDraft[]>('drafts/save', { sessionId: f.session.id, text: '先暂存的长提示词' })
     expect(saved).toHaveLength(1)
     expect((await f.call<AssistantStatus>('status', { sessionId: f.session.id })).settings.displayMode).toBe('panel')
-    const other = f.ctx.sessions.create(SessionId('another'))
+    const other = f.sessionStore.create('another')
     expect(await f.call('drafts/list', { sessionId: other.id })).toEqual([])
     expect(await f.call('drafts/list', { sessionId: f.session.id })).toEqual(saved)
     await f.call('drafts/clear', { sessionId: f.session.id })

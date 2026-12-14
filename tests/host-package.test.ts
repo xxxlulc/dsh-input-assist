@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
+import { TestSessionData, TestSessionStore } from './support/test-session'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import LlmRuntime, { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { TypertGatewayService } from '@deepseek-ai/dsh-api-gateway'
@@ -88,12 +88,13 @@ describe.skipIf(!existsSync(archive))('published .tgz through the official Loade
   it('loads actual packed entry, configures, disables, reenables and unloads with drafts preserved', async () => {
     const packedRoot = await extractPublishedPackage()
     const pkg = JSON.parse(await readFile(resolve(packedRoot, 'package.json'), 'utf8'))
-    expect(pkg.engines.dsh).toBe('>=0.2.1-rc.2 <0.3.0-0')
+    expect(pkg.engines.dsh).toBe('>=0.3.0-rc.1 <0.4.0-0')
     const patch = await readFile(resolve(packedRoot, 'cordis.patch.yml'), 'utf8')
     expect(patch).toContain('name: dsh-input-assistant')
     ctx = new Context()
     new TypertRegistry(ctx)
-    new SessionStore(ctx)
+    const sessionData = new TestSessionData(ctx)
+    const sessionStore = new TestSessionStore(ctx, sessionData)
     new SessionProjectionRegistry(ctx)
     new PersistentFixtureMedium(ctx)
     const llm = new LlmRuntime(ctx), adapter = new PackedAdapter()
@@ -109,7 +110,7 @@ describe.skipIf(!existsSync(archive))('published .tgz through the official Loade
     await loader.await()
     await loader.resolve(id).fiber?.await()
     expect(ctx.get('inputAssistant')).toBeDefined()
-    const session = ctx.sessions.create(SessionId('packed-session'))
+    const session = sessionStore.create('packed-session')
     const call = async <T>(method: string, data: unknown): Promise<T> => await gateway.invoke({
       namespace: 'input-assistant', method: 'call', args: { payload: { method, data } }, peer,
     }) as T

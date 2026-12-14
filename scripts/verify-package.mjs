@@ -15,7 +15,7 @@ assert.ok(![...entries.keys()].some(path => /node_modules|\.research|\.test-runt
 const pkg = JSON.parse(entries.get('package/package.json'))
 assert.equal(pkg.name, manifest.name, 'Archive must contain this package')
 assert.equal(pkg.version, manifest.version, 'Pack the current package version before verification')
-assert.equal(pkg.engines.dsh, '>=0.2.1-rc.2 <0.3.0-0')
+assert.equal(pkg.engines.dsh, '>=0.3.0-rc.1 <0.4.0-0')
 assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
 let module
 vm.runInNewContext(entries.get('package/lib/client.js'), { window: { __ModuleLoader__: { load: value => { module = value } } } })

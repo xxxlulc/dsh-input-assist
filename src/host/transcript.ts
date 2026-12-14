@@ -13,9 +13,7 @@ export interface TranscriptState {
   pendingAssistant: string | null
 }
 
-declare module '@deepseek-ai/dsh-session-projection/types' {
-  interface SessionProjectionStateMap { inputAssistantTranscript: TranscriptState }
-}
+// Host-only projection: never merged into the client-visible SessionProjectionMap.
 
 export const transcriptSchema: z.ZodType<TranscriptState> = z.object({
   entries: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string(), turnId: z.string().optional() })),
